@@ -103,7 +103,18 @@ func (v *Verifier) Verify(ctx context.Context, rawToken string) (*Claims, error)
 
 	var options []jwt.ValidateOption
 	if v.issuer != "" {
-		options = append(options, jwt.WithIssuer(v.issuer), jwt.WithAudience(v.audience), jwt.WithRequiredClaim(jwt.ExpirationKey))
+		options = append(options,
+			jwt.WithIssuer(v.issuer),
+			jwt.WithAudience(v.audience),
+			jwt.WithRequiredClaim(jwt.ExpirationKey),
+			jwt.WithValidator(jwt.ValidatorFunc(func(_ context.Context, token jwt.Token) jwt.ValidationError {
+				expiration := token.Expiration()
+				if expiration.IsZero() || expiration.Unix() == 0 {
+					return jwt.ErrTokenExpired()
+				}
+				return nil
+			})),
+		)
 	}
 	if err := jwt.Validate(token, options...); err != nil {
 		return nil, fmt.Errorf("validate token claims: %w", err)
