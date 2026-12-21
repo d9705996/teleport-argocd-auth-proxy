@@ -66,14 +66,18 @@ func setupTLSJWKSServer(t *testing.T) (*httptest.Server, *rsa.PrivateKey) {
 func buildToken(t *testing.T, privKey *rsa.PrivateKey, username string, roles []string, validFor time.Duration) string {
 	t.Helper()
 
-	tok, err := jwt.NewBuilder().
+	builder := jwt.NewBuilder().
 		Subject(username).
+		Issuer("teleport.example").
+		Audience([]string{"http://application.example"}).
 		Claim("username", username).
 		Claim("roles", roles).
 		IssuedAt(time.Now()).
-		Expiration(time.Now().Add(validFor)).
-		NotBefore(time.Now().Add(-time.Second)).
-		Build()
+		NotBefore(time.Now().Add(-time.Second))
+	if validFor != 0 {
+		builder.Expiration(time.Now().Add(validFor))
+	}
+	tok, err := builder.Build()
 	if err != nil {
 		t.Fatalf("build JWT: %v", err)
 	}
@@ -108,11 +112,45 @@ func newTestVerifier(t *testing.T, tlsSrv *httptest.Server) *internaljwt.Verifie
 		15*time.Minute,
 		testLogger(),
 		tlsSrv.Client(),
+		"",
+		"",
 	)
 	if err != nil {
 		t.Fatalf("create verifier: %v", err)
 	}
 	return v
+}
+
+func TestVerifier_ExpectedIssuerAndAudience(t *testing.T) {
+	tlsSrv, privKey := setupTLSJWKSServer(t)
+	rawToken := buildToken(t, privKey, "alice", []string{"viewer"}, time.Hour)
+	noExpiryToken := buildToken(t, privKey, "alice", []string{"viewer"}, 0)
+	for _, tt := range []struct {
+		name     string
+		issuer   string
+		audience string
+		token    string
+		wantErr  bool
+	}{
+		{name: "matching", issuer: "teleport.example", audience: "http://application.example", token: rawToken},
+		{name: "wrong issuer", issuer: "other.example", audience: "http://application.example", token: rawToken, wantErr: true},
+		{name: "wrong audience", issuer: "teleport.example", audience: "http://other.example", token: rawToken, wantErr: true},
+		{name: "missing expiry", issuer: "teleport.example", audience: "http://application.example", token: noExpiryToken, wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			verifier, err := internaljwt.NewVerifierWithHTTPClient(
+				context.Background(), tlsSrv.Listener.Addr().String(), 20*time.Minute, 15*time.Minute,
+				testLogger(), tlsSrv.Client(), tt.issuer, tt.audience,
+			)
+			if err != nil {
+				t.Fatalf("create verifier: %v", err)
+			}
+			_, err = verifier.Verify(context.Background(), tt.token)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Verify() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
 }
 
 func TestVerifier_ValidToken(t *testing.T) {

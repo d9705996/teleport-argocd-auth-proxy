@@ -58,10 +58,15 @@ func run() int {
 		cfg.JWKSMinRefreshInterval,
 		logger,
 		jwksHTTPClient,
+		cfg.JWTIssuer,
+		cfg.JWTAudience,
 	)
 	if err != nil {
 		logger.Error("failed to initialise JWT verifier", slog.String("error", err.Error()))
 		return 1
+	}
+	if cfg.JWTIssuer == "" {
+		logger.Warn("JWT issuer and audience validation are not configured")
 	}
 
 	// ── Build the proxy handler.
