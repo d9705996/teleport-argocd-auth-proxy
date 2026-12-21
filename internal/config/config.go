@@ -2,6 +2,7 @@
 package config
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/alecthomas/kong"
@@ -18,6 +19,10 @@ type Config struct {
 	// TeleportCluster is the public FQDN of the Teleport Proxy Service.
 	// Used to construct the JWKS URL: https://<cluster>/.well-known/jwks.json
 	TeleportCluster string `help:"Teleport cluster public address (e.g. teleport.example.com)." env:"TELEPORT_CLUSTER" required:"" name:"teleport-cluster"`
+
+	// JWTIssuer and JWTAudience restrict tokens to the intended Teleport cluster and app.
+	JWTIssuer   string `help:"Expected Teleport JWT issuer." env:"JWT_ISSUER" name:"jwt-issuer"`
+	JWTAudience string `help:"Expected Teleport JWT audience." env:"JWT_AUDIENCE" name:"jwt-audience"`
 
 	// JWTHeader is the request header that carries the Teleport JWT.
 	JWTHeader string `help:"Header name carrying the Teleport JWT." env:"JWT_HEADER" default:"Teleport-Jwt-Assertion" name:"jwt-header"`
@@ -69,6 +74,9 @@ func Load(args []string) (*Config, error) {
 	}
 	if _, err = parser.Parse(args); err != nil {
 		return nil, err
+	}
+	if (cfg.JWTIssuer == "") != (cfg.JWTAudience == "") {
+		return nil, fmt.Errorf("jwt-issuer and jwt-audience must both be configured")
 	}
 	return cfg, nil
 }

@@ -22,9 +22,11 @@ type Claims struct {
 
 // Verifier verifies Teleport JWTs and extracts identity claims.
 type Verifier struct {
-	cache   *jwk.Cache
-	jwksURL string
-	logger  *slog.Logger
+	cache    *jwk.Cache
+	jwksURL  string
+	logger   *slog.Logger
+	issuer   string
+	audience string
 }
 
 // NewVerifier creates a Verifier that caches the JWKS from the given Teleport cluster.
@@ -35,8 +37,9 @@ func NewVerifier(
 	teleportCluster string,
 	refreshInterval, minRefreshInterval time.Duration,
 	logger *slog.Logger,
+	issuer, audience string,
 ) (*Verifier, error) {
-	return NewVerifierWithHTTPClient(ctx, teleportCluster, refreshInterval, minRefreshInterval, logger, http.DefaultClient)
+	return NewVerifierWithHTTPClient(ctx, teleportCluster, refreshInterval, minRefreshInterval, logger, http.DefaultClient, issuer, audience)
 }
 
 // NewVerifierWithHTTPClient is like NewVerifier but uses the provided *http.Client for all
@@ -47,7 +50,11 @@ func NewVerifierWithHTTPClient(
 	refreshInterval, minRefreshInterval time.Duration,
 	logger *slog.Logger,
 	httpClient *http.Client,
+	issuer, audience string,
 ) (*Verifier, error) {
+	if (issuer == "") != (audience == "") {
+		return nil, fmt.Errorf("issuer and audience must both be configured")
+	}
 	jwksURL := fmt.Sprintf("https://%s/.well-known/jwks.json", teleportCluster)
 
 	cache := jwk.NewCache(ctx)
@@ -69,14 +76,16 @@ func NewVerifierWithHTTPClient(
 	logger.Info("JWKS cache initialised", slog.String("url", jwksURL))
 
 	return &Verifier{
-		cache:   cache,
-		jwksURL: jwksURL,
-		logger:  logger,
+		cache:    cache,
+		jwksURL:  jwksURL,
+		logger:   logger,
+		issuer:   issuer,
+		audience: audience,
 	}, nil
 }
 
 // Verify validates the raw JWT token string and returns the extracted Claims.
-// The audience is validated against the provided audience string when non-empty.
+// When configured, issuer, audience, and expiration are required and validated.
 func (v *Verifier) Verify(ctx context.Context, rawToken string) (*Claims, error) {
 	keySet, err := v.cache.Get(ctx, v.jwksURL)
 	if err != nil {
@@ -86,10 +95,29 @@ func (v *Verifier) Verify(ctx context.Context, rawToken string) (*Claims, error)
 	token, err := jwt.Parse(
 		[]byte(rawToken),
 		jwt.WithKeySet(keySet),
-		jwt.WithValidate(true),
+		jwt.WithValidate(false),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("parse/verify token: %w", err)
+	}
+
+	var options []jwt.ValidateOption
+	if v.issuer != "" {
+		options = append(options,
+			jwt.WithIssuer(v.issuer),
+			jwt.WithAudience(v.audience),
+			jwt.WithRequiredClaim(jwt.ExpirationKey),
+			jwt.WithValidator(jwt.ValidatorFunc(func(_ context.Context, token jwt.Token) jwt.ValidationError {
+				expiration := token.Expiration()
+				if expiration.IsZero() || expiration.Unix() == 0 {
+					return jwt.ErrTokenExpired()
+				}
+				return nil
+			})),
+		)
+	}
+	if err := jwt.Validate(token, options...); err != nil {
+		return nil, fmt.Errorf("validate token claims: %w", err)
 	}
 
 	claims, err := extractClaims(token)

@@ -104,6 +104,8 @@ All flags can be set via environment variables. CLI flags take precedence.
 | `--listen-addr` | `LISTEN_ADDR` | `:8080` | Address to listen on |
 | `--backend-url` | `BACKEND_URL` | *(required)* | ArgoCD server URL to proxy to (e.g. `http://argocd-server.argocd.svc.cluster.local:8080`) |
 | `--teleport-cluster` | `TELEPORT_CLUSTER` | *(required)* | Teleport cluster FQDN (used to build the JWKS URL) |
+| `--jwt-issuer` | `JWT_ISSUER` | *(unset)* | Expected JWT issuer; configure together with `JWT_AUDIENCE` |
+| `--jwt-audience` | `JWT_AUDIENCE` | *(unset)* | Expected JWT audience; configure together with `JWT_ISSUER` |
 | `--jwt-header` | `JWT_HEADER` | `Teleport-Jwt-Assertion` | Header carrying the Teleport JWT |
 | `--user-header` | `USER_HEADER` | `X-Remote-User` | Header injected for the authenticated user |
 | `--group-header` | `GROUP_HEADER` | `X-Remote-Group` | Header injected for the user's roles/groups |
@@ -115,6 +117,10 @@ All flags can be set via environment variables. CLI flags take precedence.
 | `--log-level` | `LOG_LEVEL` | `info` | Log level: `debug`, `info`, `warn`, `error` |
 | `--strip-teleport-header` / `--no-strip-teleport-header` | `STRIP_TELEPORT_HEADER` | `true` | Strip the JWT header before forwarding |
 | `--tls-insecure-skip-verify` | `TLS_INSECURE_SKIP_VERIFY` | `false` | Disable TLS certificate verification for JWKS fetches. Use only when the Teleport cluster cert does not match its public address (e.g. staging environments). |
+
+Set both `JWT_ISSUER` and `JWT_AUDIENCE` to restrict assertions to the expected
+Teleport cluster and application. With both configured, tokens must also have
+an expiration. Leaving both unset preserves the previous behavior.
 
 ### Dex `authproxy` connector example
 
